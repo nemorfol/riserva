@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx create-next-app@latest . --typescript --tailwind --app --no-src-dir --use-npm --eslint --no-import-alias)",
+      "Bash(npx create-next-app@latest . --typescript --tailwind --app --no-src-dir --use-npm --eslint --no-import-alias --turbopack)",
+      "Bash(rm -rf node_modules package.json package-lock.json .next app public next.config.ts tsconfig.json postcss.config.mjs tailwind.config.ts next-env.d.ts eslint.config.mjs)",
+      "Bash(printf NnNn)",
+      "Bash(printf NnNnNnNn)",
+      "Bash(yes)"
+    ]
+  }
+}
