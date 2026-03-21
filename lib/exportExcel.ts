@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import { AmortizationRow, InvestmentRow, TaxBreakdown, SimulationSummary, InputParams } from './types';
-import { getPeriodicLabel } from './amortization';
+import { getPeriodicLabel, getPeriodsPerYear } from './amortization';
 
 export async function exportExcel(
   params: InputParams,
@@ -19,19 +19,23 @@ export async function exportExcel(
   const wsRiepilogo = wb.addWorksheet('Riepilogo', { properties: { tabColor: { argb: '3B82F6' } } });
   addSummarySheet(wsRiepilogo, params, summary, taxes);
 
-  // ----- SHEET 2: Piano Ammortamento -----
+  // ----- SHEET 2: Confronto Venditore -----
+  const wsConfronto = wb.addWorksheet('Confronto Venditore', { properties: { tabColor: { argb: 'F59E0B' } } });
+  addSellerComparisonSheet(wsConfronto, params, summary, schedule);
+
+  // ----- SHEET 3: Piano Ammortamento -----
   const wsAmm = wb.addWorksheet('Piano Ammortamento', { properties: { tabColor: { argb: '10B981' } } });
-  const ammDataRows = addAmortizationSheet(wsAmm, schedule, periodLabel);
+  addAmortizationSheet(wsAmm, schedule, periodLabel);
 
-  // ----- SHEET 3: Investimento Alternativo -----
+  // ----- SHEET 4: Investimento Alternativo -----
   const wsInv = wb.addWorksheet('Investimento Alternativo', { properties: { tabColor: { argb: '8B5CF6' } } });
-  const invDataRows = addInvestmentSheet(wsInv, investment, periodLabel);
+  addInvestmentSheet(wsInv, investment, periodLabel);
 
-  // ----- SHEET 4: Tassazione -----
+  // ----- SHEET 5: Tassazione -----
   const wsTax = wb.addWorksheet('Tassazione', { properties: { tabColor: { argb: 'F97316' } } });
   addTaxSheet(wsTax, taxes, summary);
 
-  // ----- SHEET 5: Grafici (dati + chart nativi) -----
+  // ----- SHEET 6: Grafici (dati + chart nativi) -----
   const wsCharts = wb.addWorksheet('Grafici', { properties: { tabColor: { argb: 'EC4899' } } });
   addChartsSheet(wsCharts, schedule, investment, params);
 
@@ -94,16 +98,22 @@ function addSummarySheet(ws: ExcelJS.Worksheet, params: InputParams, summary: Si
   styleHeader(paramHeader, '1E40AF');
 
   const paramData: [string, number | string, string, string, number | string][] = [
-    ['Valore Immobile', params.propertyValue, '', 'Totale Pagato', summary.totalPaid],
-    ['Acconto', params.downPayment, '', 'Totale Interessi', summary.totalInterest],
-    ['Importo Finanziato', params.propertyValue - params.downPayment, '', 'Rata Periodica', summary.monthlyPayment],
-    ['Tasso Annuo', `${params.annualRate}%`, '', 'Valore Immobile Finale', summary.propertyFinalValue],
-    ['Numero Rate', params.installments, '', 'Investimento Alt. Finale', summary.finalInvestmentValue],
-    ['Metodo', params.amortizationMethod === 'french' ? 'Francese' : 'Italiano', '', 'Rendimento Investimento', summary.investmentGain],
-    ['Tasso Reinvestimento', `${params.reinvestmentRate}%`, '', 'Costo Opportunità', summary.opportunityCost],
-    ['Tasso Inflazione', `${params.inflationRate}%`, '', 'Totale Pagato (Reale)', summary.realTotalPaid],
-    ['Rivalutazione Immobile', `${params.annualPropertyAppreciation}%`, '', 'Vantaggio Netto Immobile', summary.netAdvantageProperty],
-    ['Reddito Annuo', params.annualIncome, '', 'Costi Acquirente', taxes.totalBuyerCosts],
+    ['Valore Immobile', params.propertyValue, '', 'Rata Periodica', summary.monthlyPayment],
+    ['Acconto', params.downPayment, '', 'Totale Pagato', summary.totalPaid],
+    ['Importo Finanziato', params.propertyValue - params.downPayment, '', 'Totale Interessi', summary.totalInterest],
+    ['Tasso Annuo', `${params.annualRate}%`, '', 'Tasso Effettivo', `${summary.effectiveRate.toFixed(1)}%`],
+    ['Numero Rate', params.installments, '', '', ''],
+    ['Metodo', params.amortizationMethod === 'french' ? 'Francese' : 'Italiano', '', 'CONFRONTO VENDITORE', ''],
+    ['Tasso Reinvestimento', `${params.reinvestmentRate}%`, '', 'Capitale Riserva Reinvestita', summary.sellerRiservaReinvested],
+    ['Tasso Inflazione', `${params.inflationRate}%`, '', 'Capitale Vendita Immediata', summary.sellerLumpSum],
+    ['Rivalutazione Immobile', `${params.annualPropertyAppreciation}%`, '', 'Vantaggio Riserva', summary.sellerRiservaReinvested - summary.sellerLumpSum],
+    ['Reddito Annuo', params.annualIncome, '', 'Conviene', summary.sellerRiservaReinvested > summary.sellerLumpSum ? 'RISERVA' : 'VENDITA IMMEDIATA'],
+    ['', '', '', '', ''],
+    ['', '', '', 'CONFRONTO ACQUIRENTE', ''],
+    ['', '', '', 'Investimento Alt. (PAC)', summary.finalInvestmentValue],
+    ['', '', '', 'Valore Immobile Finale', summary.propertyFinalValue],
+    ['', '', '', 'Costo Opportunità', summary.opportunityCost],
+    ['', '', '', 'Costi Acquirente', taxes.totalBuyerCosts],
   ];
 
   for (const row of paramData) {
@@ -113,6 +123,70 @@ function addSummarySheet(ws: ExcelJS.Worksheet, params: InputParams, summary: Si
     if (typeof row[1] === 'number') r.getCell(2).numFmt = euroFmt;
     if (typeof row[4] === 'number') r.getCell(5).numFmt = euroFmt;
   }
+}
+
+function addSellerComparisonSheet(ws: ExcelJS.Worksheet, params: InputParams, summary: SimulationSummary, schedule: AmortizationRow[]) {
+  const periodsPerYear = getPeriodsPerYear(params.paymentFrequency);
+  const totalYears = params.installments / periodsPerYear;
+  const rInv = params.reinvestmentRate / 100 / periodsPerYear;
+
+  ws.columns = [
+    { width: 8 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 },
+  ];
+
+  // Titolo
+  ws.mergeCells('A1:F1');
+  const t = ws.getCell('A1');
+  t.value = 'CONFRONTO VENDITORE: RISERVA vs VENDITA IMMEDIATA';
+  t.font = { bold: true, size: 14, color: { argb: '92400E' } };
+  t.alignment = { horizontal: 'center' };
+
+  ws.addRow([]);
+
+  // Riepilogo
+  const vantaggio = summary.sellerRiservaReinvested - summary.sellerLumpSum;
+  const rows: [string, number | string][] = [
+    ['Capitale Riserva (reinvestita)', summary.sellerRiservaReinvested],
+    ['Capitale Vendita Immediata (lump-sum)', summary.sellerLumpSum],
+    ['Vantaggio Riserva', vantaggio],
+    ['Conviene', vantaggio > 0 ? 'RISERVA DI PROPRIETÀ' : 'VENDITA IMMEDIATA'],
+  ];
+  for (const [label, val] of rows) {
+    const r = ws.addRow([label, val]);
+    r.getCell(1).font = { bold: true, size: 10 };
+    if (typeof val === 'number') r.getCell(2).numFmt = euroFmt;
+    if (label === 'Conviene') {
+      r.getCell(2).font = { bold: true, color: { argb: vantaggio > 0 ? '065F46' : 'B91C1C' } };
+    }
+  }
+
+  ws.addRow([]);
+  ws.addRow([]);
+
+  // Dettaglio flussi annuali
+  const header = ws.addRow(['Anno', 'Debito Residuo', 'Interessi Anno', 'Incasso Netto', 'Cap. V. Immediata', 'Cap. Riserva']);
+  styleHeader(header, 'D97706');
+
+  let riservaCapital = params.downPayment;
+  let immediataCapital = params.propertyValue;
+
+  for (let year = 1; year <= totalYears; year++) {
+    const startIdx = (year - 1) * periodsPerYear;
+    const endIdx = Math.min(year * periodsPerYear, schedule.length);
+    let interessiAnno = 0;
+    let incassoAnno = 0;
+    for (let i = startIdx; i < endIdx; i++) {
+      interessiAnno += schedule[i].interest;
+      incassoAnno += schedule[i].payment;
+      riservaCapital = (riservaCapital + schedule[i].payment) * (1 + rInv);
+      immediataCapital *= (1 + rInv);
+    }
+    const debitoRes = endIdx > 0 && endIdx <= schedule.length ? schedule[endIdx - 1].remainingBalance : 0;
+    const r = ws.addRow([year, debitoRes, Math.round(interessiAnno), Math.round(incassoAnno), Math.round(immediataCapital), Math.round(riservaCapital)]);
+    for (let c = 2; c <= 6; c++) r.getCell(c).numFmt = euroFmt;
+  }
+
+  ws.autoFilter = { from: `A${header.number}`, to: `F${header.number}` };
 }
 
 function addAmortizationSheet(ws: ExcelJS.Worksheet, schedule: AmortizationRow[], periodLabel: string): number {
@@ -280,7 +354,7 @@ async function injectExcelCharts(
   const step = Math.max(1, Math.ceil(schedule.length / 60));
   const dataCount = schedule.filter((_, i) => i % step === 0 || i === schedule.length - 1).length;
   const sheetName = 'Grafici';
-  const sheetIndex = 5; // 5th sheet
+  const sheetIndex = 6; // 6th sheet (after adding Confronto Venditore)
 
   // Add 3 charts
   const charts = [
