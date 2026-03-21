@@ -5,8 +5,6 @@ import { InputParams, SimulationSummary } from '../lib/types';
 import { computeAmortization, getPeriodsPerYear } from '../lib/amortization';
 import { computeInvestment } from '../lib/investment';
 import { computeTaxes } from '../lib/taxes';
-import InputForm from '../components/InputForm';
-import ResultsSummary from '../components/ResultsSummary';
 import AmortizationTable from '../components/AmortizationTable';
 import Charts from '../components/Charts';
 import TaxSummary from '../components/TaxSummary';
@@ -14,6 +12,7 @@ import InvestmentComparison from '../components/InvestmentComparison';
 import ExportButtons from '../components/ExportButtons';
 import HelpGuide from '../components/HelpGuide';
 import SimulationIO from '../components/SimulationIO';
+import DashboardTop from '../components/DashboardTop';
 
 const DEFAULT_PARAMS: InputParams = {
   propertyValue: 200000,
@@ -31,9 +30,9 @@ const DEFAULT_PARAMS: InputParams = {
 
 export default function Home() {
   const [params, setParams] = useState<InputParams>(DEFAULT_PARAMS);
-  const [showReal, setShowReal] = useState(true);
+  const [showReal, setShowReal] = useState(false);
   const [activeTab, setActiveTab] = useState<'ammortamento' | 'investimento' | 'grafici' | 'tasse'>('grafici');
-  const [viewMode, setViewMode] = useState<'acquirente' | 'venditore'>('acquirente');
+  const [viewMode, setViewMode] = useState<'acquirente' | 'venditore'>('venditore');
 
   const schedule = useMemo(() => computeAmortization(params), [params]);
   const investment = useMemo(() => computeInvestment(params, schedule), [params, schedule]);
@@ -55,34 +54,24 @@ export default function Home() {
     const last = schedule[schedule.length - 1];
     const totalPaid = last.totalPaidSoFar + params.downPayment;
     const totalPrincipal = params.propertyValue - params.downPayment;
-
     const periodsPerYear = getPeriodsPerYear(params.paymentFrequency);
     const totalYears = params.installments / periodsPerYear;
     const propertyFinalValue = params.propertyValue * Math.pow(1 + params.annualPropertyAppreciation / 100, totalYears);
-
     const finalInvestmentValue = investment.length > 0 ? investment[investment.length - 1].portfolioValue : 0;
     const investmentGain = investment.length > 0 ? investment[investment.length - 1].gains : 0;
-
     const realTotalPaid = schedule.reduce((sum, row) => sum + row.realPayment, 0) + params.downPayment;
     const inflationPerPeriod = params.inflationRate / 100 / periodsPerYear;
     const realTotalInterest = schedule.reduce((sum, row, i) => {
       const deflator = Math.pow(1 + inflationPerPeriod, i + 1);
       return sum + row.interest / deflator;
     }, 0);
-
     const opportunityCost = finalInvestmentValue - propertyFinalValue;
     const netAdvantageProperty = propertyFinalValue - totalPaid - taxes.totalBuyerCosts;
-
     const effectiveRate = totalPrincipal > 0 ? (last.totalInterestSoFar / totalPrincipal * 100) : 0;
 
-    // Venditore: vendita immediata + lump-sum investito
     const periodicReturnSeller = params.reinvestmentRate / 100 / periodsPerYear;
     let sellerLumpSum = params.propertyValue;
-    for (let i = 0; i < params.installments; i++) {
-      sellerLumpSum *= (1 + periodicReturnSeller);
-    }
-
-    // Venditore: riserva reinvestita (PAC con rate incassate)
+    for (let i = 0; i < params.installments; i++) sellerLumpSum *= (1 + periodicReturnSeller);
     let sellerRiservaReinvested = params.downPayment * (1 + periodicReturnSeller);
     for (let i = 0; i < schedule.length; i++) {
       sellerRiservaReinvested = (sellerRiservaReinvested + schedule[i].payment) * (1 + periodicReturnSeller);
@@ -114,164 +103,98 @@ export default function Home() {
   ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/40 bg-pattern">
+    <div className="min-h-screen bg-gray-50">
       {/* Header */}
-      <header className="glass-header border-b border-gray-200/60 sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+      <header className="bg-white border-b border-gray-200 sticky top-0 z-40">
+        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold gradient-text tracking-tight">
-              Simulatore Riserva di Proprietà
+            <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
+              Simulatore Vendita a Rate
             </h1>
-            <p className="text-sm text-gray-500 mt-0.5">
-              Ammortamento &middot; Investimento alternativo &middot; IRPEF &middot; Valori reali
+            <p className="text-xs text-gray-400">
+              Confronto finanziario: Vendita Immediata vs Riserva di Proprietà
             </p>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
+            <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showReal}
+                onChange={() => setShowReal(!showReal)}
+                className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+              />
+              Mostra Potere d&apos;Acquisto (Reale)
+            </label>
             <SimulationIO params={params} onImport={setParams} />
-            <ExportButtons
-              params={params}
-              schedule={schedule}
-              investment={investment}
-              taxes={taxes}
-              summary={summary}
-            />
+            <ExportButtons params={params} schedule={schedule} investment={investment} taxes={taxes} summary={summary} />
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-        {/* Form Input */}
-        <div className="animate-fade-in-up">
-          <InputForm params={params} onChange={setParams} />
-        </div>
-
-        {/* Summary Cards */}
-        {schedule.length > 0 && (
-          <div className="stagger-children">
-            <ResultsSummary summary={summary} />
-          </div>
-        )}
+      <main className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {/* Dashboard Top: 3 colonne */}
+        <DashboardTop
+          params={params}
+          onChange={setParams}
+          summary={summary}
+          schedule={schedule}
+          investment={investment}
+          showReal={showReal}
+        />
 
         {/* Tab Navigation */}
         {schedule.length > 0 && (
           <>
-            <div className="flex flex-wrap gap-1 bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg shadow-gray-200/50 p-1.5 border border-gray-100">
+            <div className="flex flex-wrap gap-1 bg-white rounded-xl shadow-sm p-1 border border-gray-200">
               {tabs.map(tab => (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex-1 min-w-[120px] py-2.5 px-4 rounded-xl text-sm font-semibold transition-all duration-200 ${
+                  className={`flex-1 min-w-[110px] py-2 px-3 rounded-lg text-sm font-semibold transition-all ${
                     activeTab === tab.id
-                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md tab-glow'
-                      : 'text-gray-500 hover:text-gray-800 hover:bg-gray-100/80'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-gray-500 hover:text-gray-800 hover:bg-gray-50'
                   }`}
                 >
                   {tab.label}
                 </button>
               ))}
-
-              {/* View mode toggle */}
-              <div className="flex rounded-xl border border-gray-200 overflow-hidden bg-gray-50">
+              <div className="flex rounded-lg border border-gray-200 overflow-hidden">
                 <button
                   onClick={() => setViewMode('acquirente')}
-                  className={`py-2 px-3 text-xs font-semibold transition-all duration-200 ${
-                    viewMode === 'acquirente'
-                      ? 'bg-blue-600 text-white shadow-inner'
-                      : 'text-gray-500 hover:text-gray-700'
+                  className={`py-2 px-3 text-xs font-semibold transition-all ${
+                    viewMode === 'acquirente' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-700'
                   }`}
                 >
                   Acquirente
                 </button>
                 <button
                   onClick={() => setViewMode('venditore')}
-                  className={`py-2 px-3 text-xs font-semibold transition-all duration-200 ${
-                    viewMode === 'venditore'
-                      ? 'bg-orange-500 text-white shadow-inner'
-                      : 'text-gray-500 hover:text-gray-700'
+                  className={`py-2 px-3 text-xs font-semibold transition-all ${
+                    viewMode === 'venditore' ? 'bg-orange-500 text-white' : 'text-gray-500 hover:text-gray-700'
                   }`}
                 >
                   Venditore
                 </button>
               </div>
-
-              <button
-                onClick={() => setShowReal(!showReal)}
-                className={`py-2.5 px-4 rounded-xl text-sm font-semibold transition-all duration-200 ${
-                  showReal
-                    ? 'bg-gradient-to-r from-teal-500 to-cyan-500 text-white shadow-md'
-                    : 'text-gray-500 hover:bg-gray-100 border border-gray-200'
-                }`}
-                title="Mostra/Nascondi valori reali (al netto dell'inflazione)"
-              >
-                Valori Reali
-              </button>
             </div>
 
-            {/* Tab Content */}
-            {activeTab === 'grafici' && (
-              <Charts schedule={schedule} investment={investment} params={params} />
-            )}
-
+            {activeTab === 'grafici' && <Charts schedule={schedule} investment={investment} params={params} />}
             {activeTab === 'ammortamento' && (
-              <AmortizationTable
-                schedule={schedule}
-                frequency={params.paymentFrequency}
-                showReal={showReal}
-                viewMode={viewMode}
-                taxes={taxes}
-                params={params}
-              />
+              <AmortizationTable schedule={schedule} frequency={params.paymentFrequency} showReal={showReal} viewMode={viewMode} taxes={taxes} params={params} />
             )}
-
             {activeTab === 'investimento' && (
-              <InvestmentComparison
-                investment={investment}
-                schedule={schedule}
-                frequency={params.paymentFrequency}
-                params={params}
-                viewMode={viewMode}
-              />
+              <InvestmentComparison investment={investment} schedule={schedule} frequency={params.paymentFrequency} params={params} viewMode={viewMode} />
             )}
-
-            {activeTab === 'tasse' && (
-              <TaxSummary taxes={taxes} totalInterest={totalInterest} />
-            )}
+            {activeTab === 'tasse' && <TaxSummary taxes={taxes} totalInterest={totalInterest} />}
           </>
         )}
-
-        {/* Info box */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl shadow-xl p-8 text-sm text-slate-300 space-y-3">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
-          <div className="absolute bottom-0 left-0 w-48 h-48 bg-purple-500/10 rounded-full blur-3xl translate-y-1/2 -translate-x-1/2" />
-          <h3 className="relative font-bold text-white text-lg">Cos&apos;è la Vendita con Riserva di Proprietà?</h3>
-          <p>
-            La <strong>vendita con riserva della proprietà</strong> (art. 1523-1526 c.c.) è un contratto in cui
-            il venditore trasferisce il possesso del bene all&apos;acquirente, ma <strong>mantiene la proprietà
-            fino al pagamento dell&apos;ultima rata</strong>. L&apos;acquirente diventa proprietario solo al
-            saldo integrale del prezzo.
-          </p>
-          <p>
-            <strong>Vantaggi per l&apos;acquirente:</strong> Possibilità di acquistare senza mutuo bancario,
-            possesso immediato del bene, dilazione del pagamento.
-          </p>
-          <p>
-            <strong>Vantaggi per il venditore:</strong> Garanzia della proprietà fino al saldo, interessi
-            sul capitale dilazionato, possibilità di risolvere il contratto in caso di inadempimento.
-          </p>
-          <p>
-            <strong>Aspetti fiscali:</strong> L&apos;imposta di registro si applica sull&apos;intero prezzo al
-            momento della stipula. Gli interessi percepiti dal venditore sono soggetti a tassazione IRPEF.
-          </p>
-        </div>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-gray-200/50 mt-16 py-8 text-center">
-        <p className="text-xs text-gray-400">Simulatore a scopo informativo. Non costituisce consulenza finanziaria, fiscale o legale.</p>
-        <p className="text-xs text-gray-300 mt-1">Consultare sempre un professionista per decisioni di investimento immobiliare.</p>
+      <footer className="border-t border-gray-200 mt-8 py-6 text-center text-xs text-gray-400">
+        <p>Simulatore a scopo informativo. Non costituisce consulenza finanziaria, fiscale o legale.</p>
       </footer>
 
-      {/* Help Guide */}
       <HelpGuide />
     </div>
   );
